@@ -1,0 +1,15 @@
+curl -X POST http://localhost:8080/ingesta \
+    -H "Content-Type: application/json" \
+    -d '{"encuestadorId":"Wilmer", "ubicacion":"La Paz", "datosJson":"{edad: 39}"}'
+
+    Si hubiera 1000 encuestas en un segundo con curl (o un script), el API respondería a todas al instante. Kafka guardaría las 1000 en cola, y el procesador iría bajándolas una a una (o en paralelo si configuras más consumidores) sin colapsar el servidor.
+
+
+curl -X POST http://localhost:8080/ingesta \
+    -H "Content-Type: application/json" \
+    -d '{"encuestadorId":"Carlos", "ubicacion":"Santa Cruz", "datosJson":"{vivienda: 1}"}'
+
+Lo consola de Quarkus:
+>> [Procesador] Recibida: Carlos
+Hibernate: insert into Encuesta (datosJson, encuestadorId, ubicacion, id) values ($1, $2, $3, $4)
+>> [BD] ¡Guardada con ID: 1!

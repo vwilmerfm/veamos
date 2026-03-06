@@ -1,0 +1,182 @@
+Quarkus soluciona los problemas clásicos de Java: el consumo de memoria y el tiempo de arranque.
+Muchos lo llaman el "Java que se siente como Node.js" por su velocidad y su Live Reload (recarga en caliente).
+
+Es un framework de Java "Nativo de Kubernetes". Sus dos grandes promesas son:
+- Supersonic Subatomic Java: Inicia en milisegundos y usa muy poca RAM (ideal para contenedores/nube).
+- Developer Joy: Cambias el código, guardas y refrescas el navegador. No hay que reiniciar el servidor (igual que en Node con nodemon).
+
+primer proyecto
+La forma más fácil de crear la estructura es usando su inicializador web (similar a npm init o Spring Initializr).
+
+- Ir a https://code.quarkus.io; OJO 3.27 LTS
+
+- En extensiones busca y selecciona:
+    RESTEasy Reactive (Para crear APIs REST).
+    RESTEasy Reactive Jackson (Para manejar JSON).
+
+- Descarga el ZIP y ábrelo en tu IDE (IntelliJ o VS Code). No es necesario instalar maven ya que viene en el zip Maven Wrapper.
+
+- JAVA_HOME: C:\Program Files\Java\jdk-25.0.2; en variables de sistema
+- .\mvnw quarkus:dev
+- http://localhost:8080/hello
+
+- Conexión a PostgreSQL
+- .\mvnw quarkus:add-extension -Dextensions="jdbc-postgresql,hibernate-orm-panache"
+
+- Validaciones, agregar la extensión
+- ./mvnw quarkus:add-extension -Dextensions="hibernate-validator"
+
+- Autenticación Básica (Basic Auth) con usuarios definidos en memoria
+- Instalar la extensión de seguridad
+- ./mvnw quarkus:add-extension -Dextensions="quarkus-elytron-security-properties-file"
+
+- Ir al navegador: http://localhost:8080/productos
+
+- Agregar la extensión JWT
+- ./mvnw quarkus:add-extension -Dextensions="quarkus-smallrye-jwt"
+
+- En producción usarías claves reales RSA
+
+- Genera las claves desde la terminal, instalar Git para tener OpenSSL, incluido automaticamente a través de "Git Bash"
+- Abrir Git Bash, navegar hasta src/main/resources; ejecutar estos 3 comandos uno por uno:
+- 1. Generar la clave privada inicial
+- openssl genrsa -out rsaPrivateKey.pem 2048
+- 2 Convertir al formato PKCS#8 
+- openssl pkcs8 -topk8 -nocrypt -inform pem -in rsaPrivateKey.pem -outform pem -out privateKey.pem
+- 3 Extraer la clave pública
+
+- Empaquetar la App
+- Crear el JAR; esto crea una carpeta target/quarkus-app/
+- ./mvnw package
+
+- Imagen Docker: 
+- docker build -f src/main/docker/Dockerfile.jvm -t wilmer/mi-backend-quarkus .
+- Run:
+- docker run -i --rm -p 8080:8080 wilmer/mi-backend-quarkus
+
+- Mejor forma
+- Compilar en modo nativo (usando Docker): No necesitas instalar GraalVM. Quarkus: "Usa un contenedor para compilar esto"
+- ./mvnw package -Pnative -Dquarkus.native.container-build=true
+
+- Construye la imagen Docker: Esta vez usamos el archivo Dockerfile.native
+- docker build -f src/main/docker/Dockerfile.native -t wilmer/mi-backend-nativo .
+
+- Unir Backend + Base de Datos, crea un archivo llamado docker-compose.yml en la raíz de tu proyecto:
+
+version: '3.8'
+
+services:
+  # 1. Tu Base de Datos
+  mi-base-datos:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: tu_usuario
+      POSTGRES_PASSWORD: tu_password
+      POSTGRES_DB: tu_base_datos
+    ports:
+      - "5432:5432"
+
+  # 2. Tu Backend Quarkus
+  mi-backend:
+    image: wilmer/mi-backend-quarkus # O la versión nativa
+    ports:
+      - "8080:8080"
+    environment:
+      # ¡OJO AQUÍ! En lugar de 'localhost', usamos el nombre del servicio de arriba
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://mi-base-datos:5432/tu_base_datos
+      QUARKUS_DATASOURCE_USERNAME: tu_usuario
+      QUARKUS_DATASOURCE_PASSWORD: tu_password
+      # Desactivamos la generación automática en prod para no borrar datos por error
+      QUARKUS_HIBERNATE_ORM_DATABASE_GENERATION: update
+    depends_on:
+      - mi-base-datos
+
+- Para levantar todo:
+- docker-compose up -d
+
+INSTALAR 
+quarkus-hibernate-reactive-panache
+- .\mvnw quarkus:add-extension -Dextensions="hibernate-reactive-panache"
+
+- .\mvnw quarkus:add-extension -Dextensions="messaging-kafka"
+
+Paso 1: Crear el proyecto (o limpiar el actual)
+mvn io.quarkus.platform:quarkus-maven-plugin:3.15.1:create \
+    -DprojectGroupId=bo.gob.ine \
+    -DprojectArtifactId=sistema-ingesta \
+    -Dextensions="resteasy-reactive-jackson, smallrye-reactive-messaging-kafka"
+
+Paso 2: La Estructura de Datos (El Mensaje)
+Vamos a simular una encuesta del Censo. Crea la clase Encuesta.java.
+Esta clase será el "paquete" que viajará por Kafka.
+
+Paso 3: El Productor (La API que recibe)
+Aquí es donde cambia el paradigma. En lugar de inyectar un Repository de base de datos, inyectaremos un Canal de Mensajería.
+EncuestaResource.java
+
+Paso 4: El Consumidor (El que trabaja en segundo plano)
+Ahora necesitamos a alguien que escuche esos mensajes y haga el trabajo sucio (guardar en BD, calcular estadísticas, etc.).
+EncuestaProcessor.java:
+
+Paso 5: La Configuración (El Cableado)
+Aquí está la magia de Quarkus. Tenemos que decirle: "Lo que salga por el canal encuestas-salida, mételo al tópico de Kafka llamado censo. Y lo que entre por encuestas-entrada, léelo del mismo tópico".
+
+Paso 6: ¡A correr! (La Magia de Dev Services)
+Aquí viene lo impresionante. NO necesitas instalar Kafka en tu máquina.
+- ./mvnw quarkus:dev
+
+Observa la consola. Verás algo como:
+Configuring Redpanda Dev Services o Kafka Dev Services.
+Quarkus detectó que necesitas Kafka y levantó un contenedor Docker automáticamente por ti.
+
+Cómo conectar este consumidor a PostgreSQL usando Hibernate Reactive para que se guarde de verdad en la base de datos de forma no bloqueante
+
+1. Necesitamos el cliente reactivo de Postgres (no el JDBC de siempre) y Panache Reactivo
+.\mvnw quarkus:add-extension -Dextensions="hibernate-reactive-panache,reactive-pg-client"
+
+2. Convertir Encuesta en una Entidad Reactiva
+3. Configurar PostgreSQL Reactivo
+  Quarkus necesita saber que no usaremos JDBC (el driver clásico bloqueante), sino el cliente reactivo.
+  (Nota: Al igual que con Kafka, si no configuras usuario/password, Quarkus Dev Services levantará un Docker de Postgres por ti).
+4. El Procesador Reactivo (El Cerebro)
+  Vamos a quitar el Thread.sleep y el @Blocking.
+
+¿Qué acabas de lograr?
+Sistema completamente asíncrono y reactivo:
+
+  1. La petición HTTP entra y sale en milisegundos (IngestaResource).
+  2. El mensaje viaja por Kafka (buffer de seguridad).
+  3. El EncuestaProcessor despierta, recibe el mensaje y lo guarda en Postgres.
+  4 .Todo esto ocurre usando Hilos de Event Loop (Non-blocking I/O).
+
+Ventaja: Con esta arquitectura, una sola instancia de tu aplicación podría procesar decenas de miles de encuestas por segundo con muy poca CPU y RAM.
+
+Backend - Crear el Canal de Streaming
+EncuestaProcessor.java
+Crea el Recurso SSE
+DashboardResource.java
+Server-Sent Events (SSE) te permitirá tener una pantalla en las oficinas del INE mostrando en tiempo real cómo van llegando las boletas del censo agropecuario desde el campo, todo sin necesidad de recargar la página web.
+
+Muestra una pantalla negra, vacía, esperando datos.
+
+# Envía esto varias veces cambiando nombres y ciudades
+curl -X POST http://localhost:8080/ingesta -H "Content-Type: application/json" -d '{"encuestadorId":"Wilmer", "ubicacion":"El Alto", "datosJson":"{familia: 4}"}'
+
+curl -X POST http://localhost:8080/ingesta -H "Content-Type: application/json" -d '{"encuestadorId":"Maria", "ubicacion":"Santa Cruz", "datosJson":"{familia: 2}"}'
+
+curl -X POST http://localhost:8080/ingesta -H "Content-Type: application/json" -d '{"encuestadorId":"Juan", "ubicacion":"Cochabamba", "datosJson":"{familia: 5}"}'
+
+Luego tarjetas aparecen automáticamente en la pantalla, el contador sube y la ubicación cambia, sin que hayas tocado el navegador!
+
+Es Reactive Programming:
+
+1. Tu curl golpea la API.
+2. La API manda a Kafka.
+3. El Processor lee de Kafka y guarda en Postgres.
+4. El Processor emite al canal interno.
+5. El Recurso SSE empuja el JSON al HTML.
+6. JavaScript dibuja la tarjeta.
+
+
+
+

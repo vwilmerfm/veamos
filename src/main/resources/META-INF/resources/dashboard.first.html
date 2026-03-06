@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>INE - Centro de Monitoreo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        ine: { 900: '#1a202c', 800: '#2d3748', 400: '#63b3ed' }
+                    },
+                    animation: {
+                        'fade-in-down': 'fadeInDown 0.5s ease-out'
+                    },
+                    keyframes: {
+                        fadeInDown: {
+                            '0%': { opacity: '0', transform: 'translateY(-10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-900 text-white font-sans antialiased h-screen flex flex-col">
+
+<header class="bg-slate-800 border-b border-slate-700 p-4 shadow-lg flex justify-between items-center z-10">
+    <div class="flex items-center gap-3">
+        <div class="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
+        <h1 class="text-xl font-bold tracking-wide text-gray-100">
+            SISTEMA DE INGESTA <span class="text-blue-400">CENSO 2026</span>
+        </h1>
+    </div>
+    <div class="text-sm text-gray-400">
+        Estado: <span class="text-green-400 font-semibold">EN VIVO (SSE)</span>
+    </div>
+</header>
+
+<div class="grid grid-cols-3 gap-4 p-6 max-w-7xl mx-auto w-full">
+    <div class="bg-slate-800 p-4 rounded-lg border border-slate-700 shadow-md">
+        <p class="text-gray-400 text-xs uppercase font-bold">Total Recibidos</p>
+        <p class="text-3xl font-bold text-white mt-1" id="contador">0</p>
+    </div>
+    <div class="bg-slate-800 p-4 rounded-lg border border-slate-700 shadow-md">
+        <p class="text-gray-400 text-xs uppercase font-bold">Última Ubicación</p>
+        <p class="text-xl font-bold text-blue-400 mt-1 truncate" id="ultima-ubicacion">-</p>
+    </div>
+    <div class="bg-slate-800 p-4 rounded-lg border border-slate-700 shadow-md">
+        <p class="text-gray-400 text-xs uppercase font-bold">Base de Datos</p>
+        <p class="text-xl font-bold text-green-400 mt-1">PostgreSQL Activo</p>
+    </div>
+</div>
+
+<main class="flex-1 overflow-y-auto p-6 max-w-7xl mx-auto w-full">
+    <h2 class="text-lg font-semibold mb-4 text-gray-300 border-b border-slate-700 pb-2">Feed de Encuestas</h2>
+
+    <div id="feed-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    </div>
+</main>
+
+<script>
+    let totalEncuestas = 0;
+    const container = document.getElementById('feed-container');
+    const contadorElem = document.getElementById('contador');
+    const ubicacionElem = document.getElementById('ultima-ubicacion');
+
+    // 1. Conexión SSE con Quarkus
+    const evtSource = new EventSource("/dashboard/stream");
+
+    // 2. Escuchar mensajes
+    evtSource.onmessage = (event) => {
+        const encuesta = JSON.parse(event.data);
+
+        // Actualizar contadores
+        totalEncuestas++;
+        contadorElem.innerText = totalEncuestas;
+        ubicacionElem.innerText = encuesta.ubicacion;
+
+        // Crear tarjeta HTML
+        const card = document.createElement('div');
+        card.className = "bg-slate-800 border-l-4 border-blue-500 rounded-r shadow-lg p-4 animate-fade-in-down hover:bg-slate-750 transition-colors";
+
+        card.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h3 class="font-bold text-lg text-white">${encuesta.encuestadorId}</h3>
+                        <p class="text-slate-400 text-sm flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                            ${encuesta.ubicacion}
+                        </p>
+                    </div>
+                    <span class="text-xs bg-slate-700 text-blue-300 px-2 py-1 rounded">ID: ${encuesta.id || '#'}</span>
+                </div>
+                <div class="mt-3 text-xs font-mono text-slate-500 bg-slate-900 p-2 rounded truncate">
+                    ${encuesta.datosJson}
+                </div>
+                <div class="mt-2 text-right">
+                    <span class="text-[10px] text-green-500 font-bold">● PROCESADO</span>
+                </div>
+            `;
+
+        // Insertar al principio
+        container.prepend(card);
+
+        // Limitar a 20 tarjetas para no saturar el navegador
+        if (container.children.length > 20) {
+            container.lastChild.remove();
+        }
+    };
+
+    evtSource.onerror = (err) => {
+        console.error("Error SSE:", err);
+        // No alertamos para no molestar, SSE intenta reconectar solo.
+    };
+</script>
+</body>
+</html>
